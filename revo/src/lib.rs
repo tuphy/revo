@@ -1,14 +1,12 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Revo: a small web framework built on axum.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod app;
+mod context;
+mod handler;
+mod router;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use app::App;
+pub use axum::response::{IntoResponse, Response};
+pub use context::Context;
+pub use handler::Handler;
+pub use router::Router;
