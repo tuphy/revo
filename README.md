@@ -65,6 +65,58 @@ router.get("/async", |_ctx: Context| async { "async" });
 | `headers()`      | the request headers                   |
 | `into_request()` | the whole request, including its body |
 
+## Validation
+
+Derive `Request` to read a struct from the request, and `Validate` to check it.
+`ctx.validate()` does both:
+
+```rust
+use revo::{App, Context, Request, Validate};
+
+#[derive(Request, Validate)]
+struct GreetingRequest {
+    #[request(from = Query, default = "World")]
+    #[validate(min = 3, max = 50)]
+    name: String,
+}
+
+router.get("/", |ctx: Context| -> revo::Result<String> {
+    let data: GreetingRequest = ctx.validate()?;
+    Ok(format!("Hello, {}!", data.name))
+});
+```
+
+A handler that uses `?` must say it returns `revo::Result<...>` and wrap its
+value in `Ok(...)`. On failure, `?` returns a `422` response listing every
+problem at once:
+
+```json
+{
+  "message": "The request is invalid.",
+  "errors": { "name": ["must be at least 3 characters"] }
+}
+```
+
+`#[request(...)]` options:
+
+| Option    | Description                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------- |
+| `from`    | Where the value comes from: `Query` or `Header`. Required.                                        |
+| `name`    | The query parameter or header name. Defaults to the field name (headers: `api_key` → `api-key`). |
+| `default` | Used when the value is missing, e.g. `default = "World"` or `default = 1`.                        |
+
+A field is required unless it is an `Option` or has a `default`. Its type can
+be anything that implements `FromStr`, such as `String`, `u32` or `bool`.
+
+`#[validate(...)]` rules:
+
+| Rule  | Strings              | `Vec`s          | Numbers       |
+| ----- | -------------------- | --------------- | ------------- |
+| `min` | at least n characters | at least n items | at least n    |
+| `max` | at most n characters  | at most n items  | at most n     |
+
+Bounds are inclusive, and an `Option` that is `None` passes.
+
 ## Configuration
 
 `configure()` loads a `.env` file from the working directory, if there is one,
@@ -97,6 +149,7 @@ Run the examples from the repository root:
 
 ```sh
 cargo run -p hello-world
+cargo run -p validation   # then try http://localhost:3000/?name=Al
 ```
 
 ## License
