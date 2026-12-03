@@ -1,6 +1,7 @@
 [package]
 name = "revo-macros"
 version = "0.1.0"
+description = "Derive macros for the Revo web framework."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
