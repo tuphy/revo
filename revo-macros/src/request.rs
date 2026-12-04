@@ -5,12 +5,13 @@ use syn::{DeriveInput, Ident, Lit, LitStr, Type};
 enum Source {
     Query,
     Header,
+    Body,
 }
 
 struct FieldOptions {
     source: Source,
     name: Option<String>,
-    default: Option<String>,
+    default: Option<Lit>,
 }
 
 pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -26,22 +27,37 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         let field_name = field_ident.to_string();
 
         let key = options.name.unwrap_or_else(|| match options.source {
-            Source::Query => field_name.clone(),
+            Source::Query | Source::Body => field_name.clone(),
             Source::Header => field_name.replace('_', "-"),
         });
         let lookup = match options.source {
             Source::Query => quote!(::revo::__private::query(ctx, #key)),
             Source::Header => quote!(::revo::__private::header(ctx, #key)),
+            Source::Body => quote!(::revo::__private::body(ctx, #key)),
         };
         let raw = match options.default {
-            Some(default) => quote!(#lookup.or_else(|| ::core::option::Option::Some(#default.to_owned()))),
+            Some(default) => {
+                let text = literal_text(&default)?;
+                let default = match (&options.source, &default) {
+                    (Source::Body, Lit::Str(_)) => quote!(::revo::__private::Value::from(#text)),
+                    (Source::Body, _) => quote!(::revo::__private::json_literal(#text)),
+                    _ => quote!(#text.to_owned()),
+                };
+                quote!(#lookup.or_else(|| ::core::option::Option::Some(#default)))
+            }
             None => lookup,
         };
+        let (required, optional) = match options.source {
+            Source::Query | Source::Header => (quote!(required), quote!(optional)),
+            Source::Body => (quote!(required_json), quote!(optional_json)),
+        };
         let parse = match option_inner(&field.ty) {
-            Some(inner) => quote!(::revo::__private::optional::<#inner>(#raw, #field_name, &mut errors)),
+            Some(inner) => {
+                quote!(::revo::__private::#optional::<#inner>(#raw, #field_name, &mut errors))
+            }
             None => {
                 let ty = &field.ty;
-                quote!(::revo::__private::required::<#ty>(#raw, #field_name, &mut errors))
+                quote!(::revo::__private::#required::<#ty>(#raw, #field_name, &mut errors))
             }
         };
 
@@ -51,7 +67,9 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     }
 
     let vars = names.iter().map(|(_, var)| var);
-    let somes = names.iter().map(|(_, var)| quote!(::core::option::Option::Some(#var)));
+    let somes = names
+        .iter()
+        .map(|(_, var)| quote!(::core::option::Option::Some(#var)));
     let assigns = names.iter().map(|(field, var)| quote!(#field: #var));
 
     Ok(quote! {
@@ -82,13 +100,19 @@ fn parse_options(field: &syn::Field, field_ident: &Ident) -> syn::Result<FieldOp
                 source = Some(match ident.to_string().as_str() {
                     "Query" => Source::Query,
                     "Header" => Source::Header,
-                    _ => return Err(syn::Error::new_spanned(ident, "expected `Query` or `Header`")),
+                    "Body" => Source::Body,
+                    _ => {
+                        return Err(syn::Error::new_spanned(
+                            ident,
+                            "expected `Query`, `Header` or `Body`",
+                        ));
+                    }
                 });
             } else if meta.path.is_ident("name") {
                 let lit: LitStr = meta.value()?.parse()?;
                 name = Some(lit.value());
             } else if meta.path.is_ident("default") {
-                default = Some(literal_text(meta.value()?.parse()?)?);
+                default = Some(meta.value()?.parse()?);
             } else {
                 return Err(meta.error("expected `from`, `name` or `default`"));
             }
@@ -99,20 +123,27 @@ fn parse_options(field: &syn::Field, field_ident: &Ident) -> syn::Result<FieldOp
     let source = source.ok_or_else(|| {
         syn::Error::new_spanned(
             field_ident,
-            "missing `#[request(from = ...)]`: where should this field come from? (`Query` or `Header`)",
+            "missing `#[request(from = ...)]`: where should this field come from? (`Query`, `Header` or `Body`)",
         )
     })?;
-    Ok(FieldOptions { source, name, default })
+    Ok(FieldOptions {
+        source,
+        name,
+        default,
+    })
 }
 
 /// The text a default literal stands for, parsed at runtime like a request value.
-fn literal_text(lit: Lit) -> syn::Result<String> {
-    match &lit {
+fn literal_text(lit: &Lit) -> syn::Result<String> {
+    match lit {
         Lit::Str(s) => Ok(s.value()),
         Lit::Int(i) => Ok(i.base10_digits().to_owned()),
         Lit::Float(f) => Ok(f.base10_digits().to_owned()),
         Lit::Bool(b) => Ok(b.value.to_string()),
-        _ => Err(syn::Error::new_spanned(lit, "expected a string, number or bool")),
+        _ => Err(syn::Error::new_spanned(
+            lit,
+            "expected a string, number or bool",
+        )),
     }
 }
 
@@ -123,7 +154,9 @@ fn option_inner(ty: &Type) -> Option<&Type> {
     if segment.ident != "Option" {
         return None;
     }
-    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else { return None };
+    let syn::PathArguments::AngleBracketed(args) = &segment.arguments else {
+        return None;
+    };
     match args.args.first()? {
         syn::GenericArgument::Type(inner) => Some(inner),
         _ => None,

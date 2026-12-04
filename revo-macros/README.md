@@ -19,7 +19,7 @@ struct GreetingRequest {
 
 | Macro      | Description                                                 |
 | ---------- | ----------------------------------------------------------- |
-| `Request`  | Reads a struct's fields from query parameters and headers.  |
+| `Request`  | Reads a struct's fields from the query, headers or body.    |
 | `Validate` | Checks a struct's fields against `min` and `max` rules.     |
 
 Both work on structs with named fields. See the
