@@ -29,13 +29,15 @@ async fn main() -> revo_db::Result<()> {
 }
 ```
 
-`revo-db` works on its own. It is not built into `revo`'s `App` and `Context` yet.
+In a Revo application, turn on the `db` feature of `revo` instead and use
+`ctx.db()`. See the [Revo README](https://github.com/tuphy/revo#database).
+`revo-db` also works on its own, as above.
 
 ## Installation
 
 ```toml
 [dependencies]
-revo-db = { git = "https://github.com/tuphy/revo" }
+revo-db = "0.1"
 sqlx = { version = "0.9", default-features = false, features = ["derive"] }
 tokio = { version = "1", features = ["full"] }
 ```
