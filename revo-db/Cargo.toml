@@ -1,0 +1,8 @@
+[package]
+name = "revo-db"
+version = "0.0.0"
+description = "Database support for the Revo web framework."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true

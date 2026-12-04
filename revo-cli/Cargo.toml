@@ -1,0 +1,14 @@
+[package]
+name = "revo-cli"
+version = "0.0.0"
+description = "Command-line tool for the Revo web framework."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "revo"
+path = "src/main.rs"
+# Its docs would overwrite those of the `revo` library.
+doc = false

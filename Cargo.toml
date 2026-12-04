@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["examples/*", "revo", "revo-macros"]
+members = ["examples/*", "revo*"]
 
 [workspace.package]
 edition = "2024"

@@ -1,0 +1,8 @@
+[package]
+name = "revo-auth"
+version = "0.0.0"
+description = "Authentication for the Revo web framework."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
