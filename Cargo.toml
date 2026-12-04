@@ -10,4 +10,5 @@ repository = "https://github.com/tuphy/revo"
 
 [workspace.dependencies]
 revo = { path = "revo" }
+serde = { version = "1", features = ["derive"] }
 tokio = { version = "1", features = ["full"] }

@@ -21,11 +21,11 @@ async fn main() {
 
 ## Installation
 
-Revo is not on crates.io yet. Add it from Git, together with Tokio:
+Add Revo to your `Cargo.toml`, together with Tokio:
 
 ```toml
 [dependencies]
-revo = { git = "https://github.com/tuphy/revo" }
+revo = "0.1"
 tokio = { version = "1", features = ["full"] }
 ```
 
@@ -61,9 +61,25 @@ router.get("/async", |_ctx: Context| async { "async" });
 | Method           | Returns                               |
 | ---------------- | ------------------------------------- |
 | `method()`       | the HTTP method                       |
+| `param("id")?`   | a path parameter, see below           |
+| `validate()?`    | a checked struct, see [Validation](#validation) |
+| `db()`           | the database, see [Database](#database) |
 | `uri()`          | the request URI                       |
 | `headers()`      | the request headers                   |
 | `into_request()` | the whole request, including its body |
+
+Path parameters go in braces. A value of the wrong type returns a `404`:
+
+```rust
+router.get("/todos/{id}", |ctx: Context| -> revo::Result<String> {
+    let id: i64 = ctx.param("id")?;
+    Ok(format!("Todo {id}"))
+});
+```
+
+Return `Json(value)` to send JSON, and `(StatusCode::CREATED, Json(value))` to
+set the status too. For errors, return `Err(revo::Error::not_found())`, or
+`Err(revo::Error::internal(cause))` to log the cause and send a plain `500`.
 
 ## Validation
 
@@ -101,12 +117,17 @@ problem at once:
 
 | Option    | Description                                                                                       |
 | --------- | ------------------------------------------------------------------------------------------------- |
-| `from`    | Where the value comes from: `Query` or `Header`. Required.                                        |
-| `name`    | The query parameter or header name. Defaults to the field name (headers: `api_key` → `api-key`). |
+| `from`    | Where the value comes from: `Query`, `Header` or `Body`. Required.                                |
+| `name`    | The name in the request. Defaults to the field name (headers: `api_key` → `api-key`). |
 | `default` | Used when the value is missing, e.g. `default = "World"` or `default = 1`.                        |
 
 A field is required unless it is an `Option` or has a `default`. Its type can
 be anything that implements `FromStr`, such as `String`, `u32` or `bool`.
+
+`Body` reads a field of a JSON object, and its type can be anything that
+implements serde's `Deserialize`. The request must have the header
+`Content-Type: application/json`. Invalid JSON returns a `400`, and a JSON body
+over 2 MB a `413`.
 
 `#[validate(...)]` rules:
 
@@ -117,6 +138,42 @@ be anything that implements `FromStr`, such as `String`, `u32` or `bool`.
 
 Bounds are inclusive, and an `Option` that is `None` passes.
 
+## Database
+
+Turn on the `db` feature to use PostgreSQL through
+[revo-db](https://github.com/tuphy/revo/tree/main/revo-db):
+
+```toml
+revo = { version = "0.1", features = ["db"] }
+```
+
+```rust
+async fn show(ctx: Context) -> revo::Result<String> {
+    let id: i64 = ctx.param("id")?;
+    let (title,): (String,) = ctx
+        .db()
+        .query("SELECT title FROM todos WHERE id = $1")
+        .bind(id)
+        .one()
+        .await?;
+    Ok(title)
+}
+
+App::new()
+    .configure()
+    .with_database()
+    .with_migrations("migrations") // Optional: run new migrations on startup
+    .with_router(|router| {
+        router.get("/todos/{id}", show);
+    });
+```
+
+With `?`, a missing row becomes a `404`, a duplicate value a `409`, and any other
+database error a `500`. The cause of a `500` is logged, not sent to the client.
+
+See the [revo-db README](https://github.com/tuphy/revo/tree/main/revo-db) for
+queries, transactions and migrations.
+
 ## Configuration
 
 `configure()` loads a `.env` file from the working directory, if there is one,
@@ -126,6 +183,8 @@ then reads these environment variables. Anything not set keeps its default.
 | -------------- | -------------- | --------------------------------------------- |
 | `HTTP_ADDRESS` | `0.0.0.0:3000` | Address the server listens on                 |
 | `RUST_LOG`     | `info`         | Log level, e.g. `debug`, `warn`, `revo=debug` |
+| `DATABASE_URL` | Required by `with_database()` | e.g. `postgres://user:password@localhost:5432/app` |
+| `DATABASE_MAX_CONNECTIONS` | `10` | Most database connections open at once |
 
 A missing `.env` file is fine. A `.env` file that cannot be parsed makes `run()`
 return an error.
@@ -150,6 +209,21 @@ Run the examples from the repository root:
 ```sh
 cargo run -p hello-world
 cargo run -p validation   # then try http://localhost:3000/?name=Al
+```
+
+The [todo](https://github.com/tuphy/revo/tree/main/examples/todo) example is a
+JSON API that needs PostgreSQL:
+
+```sh
+docker run --rm -d --name revo-todo -p 5432:5432 -e POSTGRES_PASSWORD=postgres postgres:18-alpine
+DATABASE_URL=postgres://postgres:postgres@localhost/postgres cargo run -p todo
+```
+
+```sh
+curl localhost:3000/todos --json '{"title": "Buy milk"}'
+curl localhost:3000/todos
+curl localhost:3000/todos/1 -X PATCH --json '{"completed": true}'
+curl localhost:3000/todos/1 -X DELETE
 ```
 
 ## License

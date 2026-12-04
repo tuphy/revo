@@ -14,10 +14,15 @@ mod validation;
 pub mod __private;
 
 pub use app::App;
+pub use axum::Json;
+pub use axum::http::StatusCode;
 pub use axum::response::{IntoResponse, Response};
 pub use context::Context;
 pub use error::{Error, Result};
 pub use handler::Handler;
+/// Database support, from the `db` feature.
+#[cfg(feature = "db")]
+pub use revo_db as db;
 pub use revo_macros::{Request, Validate};
 pub use router::Router;
 pub use validation::{Request, Validate, ValidationErrors};

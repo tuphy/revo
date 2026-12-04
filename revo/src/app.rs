@@ -1,4 +1,6 @@
 use std::io;
+#[cfg(feature = "db")]
+use std::path::PathBuf;
 
 use crate::Router;
 
@@ -9,6 +11,15 @@ pub struct App {
     http_address: String,
     router: Router,
     config_error: Option<io::Error>,
+    #[cfg(feature = "db")]
+    database: Option<DatabaseSetup>,
+}
+
+/// What to do with the database when the application starts.
+#[cfg(feature = "db")]
+#[derive(Default)]
+struct DatabaseSetup {
+    migrations: Option<PathBuf>,
 }
 
 impl App {
@@ -17,6 +28,8 @@ impl App {
             http_address: DEFAULT_HTTP_ADDRESS.to_owned(),
             router: Router::default(),
             config_error: None,
+            #[cfg(feature = "db")]
+            database: None,
         }
     }
 
@@ -46,6 +59,30 @@ impl App {
         self
     }
 
+    /// Connects to PostgreSQL when the application starts, so handlers can use
+    /// [`Context::db`](crate::Context::db).
+    ///
+    /// Reads these environment variables, which [`App::configure`] can load from `.env`:
+    /// - `DATABASE_URL`: required
+    /// - `DATABASE_MAX_CONNECTIONS`: `10`
+    ///
+    /// If the connection fails, [`App::run`] returns an error.
+    #[cfg(feature = "db")]
+    pub fn with_database(mut self) -> Self {
+        self.database.get_or_insert_default();
+        self
+    }
+
+    /// Runs the new migrations in a directory when the application starts, before it
+    /// accepts requests. Also turns on [`App::with_database`].
+    ///
+    /// See [`Database::migrate`](crate::db::Database::migrate) for how to name the files.
+    #[cfg(feature = "db")]
+    pub fn with_migrations(mut self, directory: impl Into<PathBuf>) -> Self {
+        self.database.get_or_insert_default().migrations = Some(directory.into());
+        self
+    }
+
     /// Binds to the configured address and serves requests until the process stops.
     ///
     /// Also starts logging to the terminal at level `info`, unless a logger is already set.
@@ -57,9 +94,32 @@ impl App {
             return Err(err);
         }
 
+        let router = self.router.into_inner();
+        #[cfg(feature = "db")]
+        let router = match self.database {
+            Some(setup) => {
+                let database = setup.start().await.map_err(io::Error::other)?;
+                router.layer(axum::Extension(database))
+            }
+            None => router,
+        };
+
         let listener = tokio::net::TcpListener::bind(&self.http_address).await?;
         tracing::info!("Running HTTP server on http://{}", listener.local_addr()?);
-        axum::serve(listener, self.router.into_inner()).await
+        axum::serve(listener, router).await
+    }
+}
+
+#[cfg(feature = "db")]
+impl DatabaseSetup {
+    async fn start(self) -> revo_db::Result<revo_db::Database> {
+        let database = revo_db::Database::from_env().await?;
+        tracing::info!("Connected to the database");
+        if let Some(directory) = self.migrations {
+            database.migrate(directory).await?;
+            tracing::info!("Database migrations are up to date");
+        }
+        Ok(database)
     }
 }
 

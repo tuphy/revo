@@ -1,4 +1,5 @@
 use axum::extract::Request;
+use axum::response::IntoResponse;
 use axum::routing::{self, MethodRouter};
 
 use crate::{Context, Handler};
@@ -50,12 +51,20 @@ fn adapt<M, H: Handler<M>>(
 + 'static {
     move |request: Request| {
         let handler = handler.clone();
-        Box::pin(async move { handler.call(Context::new(request)).await })
+        Box::pin(async move {
+            match Context::read(request).await {
+                Ok(ctx) => handler.call(ctx).await,
+                Err(err) => err.into_response(),
+            }
+        })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use axum::body::{Body, to_bytes};
+    use tower::ServiceExt;
+
     use super::*;
 
     #[test]
@@ -65,5 +74,54 @@ mod tests {
             .get("/", |_ctx: Context| "sync")
             .post("/", |_ctx: Context| async { "async" })
             .delete("/items", |ctx: Context| ctx.uri().to_string());
+    }
+
+    async fn send(router: Router, request: Request) -> (u16, String) {
+        let response = router.into_inner().oneshot(request).await.unwrap();
+        let status = response.status().as_u16();
+        let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, String::from_utf8(body.to_vec()).unwrap())
+    }
+
+    #[tokio::test]
+    async fn reads_path_params() {
+        for (uri, status, body) in [
+            ("/7/a%20b", 200, "7 a b"),
+            ("/abc/x", 404, r#"{"message":"Not found."}"#),
+            ("/7/%FF", 400, r#"{"message":"The URL is invalid."}"#),
+        ] {
+            let mut router = Router::default();
+            router.get("/{id}/{name}", |ctx: Context| -> crate::Result<String> {
+                let id: i64 = ctx.param("id")?;
+                let name: String = ctx.param("name")?;
+                Ok(format!("{id} {name}"))
+            });
+            let request = Request::get(uri).body(Body::empty()).unwrap();
+            assert_eq!(
+                send(router, request).await,
+                (status, body.to_owned()),
+                "{uri}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn limits_json_bodies_and_keeps_them_for_into_request() {
+        for (size, expected) in [(1000, 200), (3_000_000, 413)] {
+            let mut router = Router::default();
+            router.post("/", |ctx: Context| async {
+                let body = ctx.into_request().into_body();
+                to_bytes(body, usize::MAX).await.unwrap().len().to_string()
+            });
+            let request = Request::post("/")
+                .header("content-type", "application/json")
+                .body(Body::from(vec![b' '; size]))
+                .unwrap();
+            let (status, body) = send(router, request).await;
+            assert_eq!(status, expected);
+            if status == 200 {
+                assert_eq!(body, size.to_string());
+            }
+        }
     }
 }

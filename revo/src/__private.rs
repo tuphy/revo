@@ -2,6 +2,9 @@
 
 use std::str::FromStr;
 
+use serde::de::DeserializeOwned;
+pub use serde_json::Value;
+
 use crate::{Context, ValidationErrors};
 
 pub fn query(ctx: &Context, name: &str) -> Option<String> {
@@ -14,6 +17,56 @@ pub fn query(ctx: &Context, name: &str) -> Option<String> {
 pub fn header(ctx: &Context, name: &str) -> Option<String> {
     let value = ctx.headers().get(name)?;
     value.to_str().ok().map(str::to_owned)
+}
+
+/// A field of the JSON body. `null` counts as missing.
+pub fn body(ctx: &Context, name: &str) -> Option<Value> {
+    let value = ctx.json().ok()??.get(name)?;
+    (!value.is_null()).then(|| value.clone())
+}
+
+/// The JSON value of a number or bool literal.
+pub fn json_literal(text: &str) -> Value {
+    serde_json::from_str(text).unwrap_or_else(|_| Value::from(text))
+}
+
+/// Like [`required`], for a field of the JSON body.
+pub fn required_json<T: DeserializeOwned>(
+    raw: Option<Value>,
+    field: &str,
+    errors: &mut ValidationErrors,
+) -> Option<T> {
+    match raw {
+        Some(raw) => parse_json(raw, field, errors),
+        None => {
+            errors.add(field, "is required");
+            None
+        }
+    }
+}
+
+/// Like [`optional`], for a field of the JSON body.
+pub fn optional_json<T: DeserializeOwned>(
+    raw: Option<Value>,
+    field: &str,
+    errors: &mut ValidationErrors,
+) -> Option<Option<T>> {
+    match raw {
+        Some(raw) => parse_json(raw, field, errors).map(Some),
+        None => Some(None),
+    }
+}
+
+fn parse_json<T: DeserializeOwned>(
+    raw: Value,
+    field: &str,
+    errors: &mut ValidationErrors,
+) -> Option<T> {
+    let parsed = serde_json::from_value(raw).ok();
+    if parsed.is_none() {
+        errors.add(field, "has an invalid value");
+    }
+    parsed
 }
 
 /// Parses a required field. Records an error and returns `None` on failure.
@@ -98,16 +151,20 @@ macro_rules! measurable_numbers {
     )*};
 }
 
-measurable_numbers!(i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64);
+measurable_numbers!(
+    i8, i16, i32, i64, i128, isize, u8, u16, u32, u64, u128, usize, f32, f64
+);
 
 pub fn check_min(value: &impl Measurable, min: f64, field: &str, errors: &mut ValidationErrors) {
     match value.measure() {
-        Some(Measure::Characters(n)) if n < min => {
-            errors.add(field, format!("must be at least {min} {}", plural(min, "character")))
-        }
-        Some(Measure::Items(n)) if n < min => {
-            errors.add(field, format!("must have at least {min} {}", plural(min, "item")))
-        }
+        Some(Measure::Characters(n)) if n < min => errors.add(
+            field,
+            format!("must be at least {min} {}", plural(min, "character")),
+        ),
+        Some(Measure::Items(n)) if n < min => errors.add(
+            field,
+            format!("must have at least {min} {}", plural(min, "item")),
+        ),
         Some(Measure::Value(n)) if n < min => errors.add(field, format!("must be at least {min}")),
         _ => {}
     }
@@ -115,17 +172,23 @@ pub fn check_min(value: &impl Measurable, min: f64, field: &str, errors: &mut Va
 
 pub fn check_max(value: &impl Measurable, max: f64, field: &str, errors: &mut ValidationErrors) {
     match value.measure() {
-        Some(Measure::Characters(n)) if n > max => {
-            errors.add(field, format!("must be at most {max} {}", plural(max, "character")))
-        }
-        Some(Measure::Items(n)) if n > max => {
-            errors.add(field, format!("must have at most {max} {}", plural(max, "item")))
-        }
+        Some(Measure::Characters(n)) if n > max => errors.add(
+            field,
+            format!("must be at most {max} {}", plural(max, "character")),
+        ),
+        Some(Measure::Items(n)) if n > max => errors.add(
+            field,
+            format!("must have at most {max} {}", plural(max, "item")),
+        ),
         Some(Measure::Value(n)) if n > max => errors.add(field, format!("must be at most {max}")),
         _ => {}
     }
 }
 
 fn plural(count: f64, word: &str) -> String {
-    if count == 1.0 { word.to_owned() } else { format!("{word}s") }
+    if count == 1.0 {
+        word.to_owned()
+    } else {
+        format!("{word}s")
+    }
 }

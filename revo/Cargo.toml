@@ -7,6 +7,13 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[package.metadata.docs.rs]
+all-features = true
+
+[features]
+# PostgreSQL support through revo-db.
+db = ["dep:revo-db"]
+
 [dependencies]
 axum = "0.8"
 dotenvy = "0.15"
@@ -14,6 +21,10 @@ tokio = { workspace = true }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 form_urlencoded = "1"
+revo-db = { path = "../revo-db", version = "0.1", optional = true }
 revo-macros = { path = "../revo-macros", version = "0.1" }
-serde = { version = "1", features = ["derive"] }
+serde = { workspace = true }
 serde_json = "1"
+
+[dev-dependencies]
+tower = { version = "0.5", features = ["util"] }
