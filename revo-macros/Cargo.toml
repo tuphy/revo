@@ -1,7 +1,7 @@
 [package]
 name = "revo-macros"
 version = "0.1.2"
-description = "Derive macros for the Revo web framework."
+description = "Macros for the Revo web framework."
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -10,7 +10,7 @@ repository.workspace = true
 [dependencies]
 proc-macro2 = "1"
 quote = "1"
-syn = { version = "2", features = ["full"] }
+syn = { version = "2", features = ["full", "visit"] }
 
 [lib]
 proc-macro = true

@@ -2,16 +2,17 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use syn::{DeriveInput, Ident, Lit, LitStr, Type};
 
-enum Source {
+pub enum Source {
     Query,
     Header,
     Body,
 }
 
-struct FieldOptions {
-    source: Source,
-    name: Option<String>,
-    default: Option<Lit>,
+pub struct FieldOptions {
+    pub source: Source,
+    /// The name in the request.
+    pub key: String,
+    pub default: Option<Lit>,
 }
 
 pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
@@ -26,10 +27,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
         let options = parse_options(field, field_ident)?;
         let field_name = field_ident.to_string();
 
-        let key = options.name.unwrap_or_else(|| match options.source {
-            Source::Query | Source::Body => field_name.clone(),
-            Source::Header => field_name.replace('_', "-"),
-        });
+        let key = options.key;
         let lookup = match options.source {
             Source::Query => quote!(::revo::__private::query(ctx, #key)),
             Source::Header => quote!(::revo::__private::header(ctx, #key)),
@@ -88,7 +86,7 @@ pub fn expand(input: &DeriveInput) -> syn::Result<TokenStream> {
     })
 }
 
-fn parse_options(field: &syn::Field, field_ident: &Ident) -> syn::Result<FieldOptions> {
+pub fn parse_options(field: &syn::Field, field_ident: &Ident) -> syn::Result<FieldOptions> {
     let mut source = None;
     let mut name = None;
     let mut default = None;
@@ -126,15 +124,19 @@ fn parse_options(field: &syn::Field, field_ident: &Ident) -> syn::Result<FieldOp
             "missing `#[request(from = ...)]`: where should this field come from? (`Query`, `Header` or `Body`)",
         )
     })?;
+    let key = name.unwrap_or_else(|| match source {
+        Source::Query | Source::Body => field_ident.to_string(),
+        Source::Header => field_ident.to_string().replace('_', "-"),
+    });
     Ok(FieldOptions {
         source,
-        name,
+        key,
         default,
     })
 }
 
 /// The text a default literal stands for, parsed at runtime like a request value.
-fn literal_text(lit: &Lit) -> syn::Result<String> {
+pub fn literal_text(lit: &Lit) -> syn::Result<String> {
     match lit {
         Lit::Str(s) => Ok(s.value()),
         Lit::Int(i) => Ok(i.base10_digits().to_owned()),
@@ -148,7 +150,7 @@ fn literal_text(lit: &Lit) -> syn::Result<String> {
 }
 
 /// `T` if the type is written as `Option<T>`.
-fn option_inner(ty: &Type) -> Option<&Type> {
+pub fn option_inner(ty: &Type) -> Option<&Type> {
     let Type::Path(path) = ty else { return None };
     let segment = path.path.segments.last()?;
     if segment.ident != "Option" {

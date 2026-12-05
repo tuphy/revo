@@ -1,6 +1,7 @@
 use axum::extract::Request;
+use axum::http::Method;
 use axum::response::IntoResponse;
-use axum::routing::{self, MethodRouter};
+use axum::routing::{self, MethodFilter};
 
 use crate::{Context, Handler};
 
@@ -8,35 +9,66 @@ use crate::{Context, Handler};
 #[derive(Default)]
 pub struct Router {
     inner: axum::Router,
+    /// What the API docs need to know about the routes.
+    #[cfg(feature = "openapi")]
+    routes: Vec<crate::openapi::Route>,
 }
 
 impl Router {
     pub fn get<M>(&mut self, path: &str, handler: impl Handler<M>) -> &mut Self {
-        self.route(path, routing::get(adapt(handler)))
+        self.route(Method::GET, path, handler)
     }
 
     pub fn post<M>(&mut self, path: &str, handler: impl Handler<M>) -> &mut Self {
-        self.route(path, routing::post(adapt(handler)))
+        self.route(Method::POST, path, handler)
     }
 
     pub fn put<M>(&mut self, path: &str, handler: impl Handler<M>) -> &mut Self {
-        self.route(path, routing::put(adapt(handler)))
+        self.route(Method::PUT, path, handler)
     }
 
     pub fn patch<M>(&mut self, path: &str, handler: impl Handler<M>) -> &mut Self {
-        self.route(path, routing::patch(adapt(handler)))
+        self.route(Method::PATCH, path, handler)
     }
 
     pub fn delete<M>(&mut self, path: &str, handler: impl Handler<M>) -> &mut Self {
-        self.route(path, routing::delete(adapt(handler)))
+        self.route(Method::DELETE, path, handler)
     }
 
     pub(crate) fn into_inner(self) -> axum::Router {
         self.inner
     }
 
-    fn route(&mut self, path: &str, method_router: MethodRouter) -> &mut Self {
-        self.inner = std::mem::take(&mut self.inner).route(path, method_router);
+    /// Adds the API docs for the routes added so far.
+    #[cfg(feature = "openapi")]
+    pub(crate) fn with_docs(mut self, openapi: &crate::OpenApi) -> Self {
+        use axum::body::Bytes;
+        use axum::http::header::CONTENT_TYPE;
+        use axum::response::Html;
+
+        let json = Bytes::from(openapi.document(&self.routes).to_string());
+        let html = Bytes::from(openapi.docs_html());
+        self.inner = self
+            .inner
+            .route(
+                openapi.json_path(),
+                routing::get(|| async { ([(CONTENT_TYPE, "application/json")], json) }),
+            )
+            .route(openapi.docs_path(), routing::get(|| async { Html(html) }));
+        self
+    }
+
+    fn route<M, H: Handler<M>>(&mut self, method: Method, path: &str, handler: H) -> &mut Self {
+        #[cfg(feature = "openapi")]
+        self.routes.push(crate::openapi::Route {
+            method: method.to_string(),
+            path: path.to_owned(),
+            handler: std::any::TypeId::of::<H>(),
+        });
+
+        let filter = MethodFilter::try_from(method).expect("a standard HTTP method");
+        self.inner =
+            std::mem::take(&mut self.inner).route(path, routing::on(filter, adapt(handler)));
         self
     }
 }

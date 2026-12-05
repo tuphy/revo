@@ -7,6 +7,8 @@ mod app;
 mod context;
 mod error;
 mod handler;
+#[cfg(all(test, feature = "openapi"))]
+mod openapi_tests;
 mod router;
 mod validation;
 
@@ -24,5 +26,12 @@ pub use handler::Handler;
 #[cfg(feature = "db")]
 pub use revo_db as db;
 pub use revo_macros::{Request, Validate};
+#[cfg(feature = "openapi")]
+pub use revo_macros::{RequestSchema, openapi};
+/// API docs, from the `openapi` feature.
+#[cfg(feature = "openapi")]
+pub use revo_openapi as openapi;
+#[cfg(feature = "openapi")]
+pub use revo_openapi::{OpenApi, RequestSchema};
 pub use router::Router;
 pub use validation::{Request, Validate, ValidationErrors};

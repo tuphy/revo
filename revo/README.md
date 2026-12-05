@@ -174,6 +174,39 @@ database error a `500`. The cause of a `500` is logged, not sent to the client.
 See the [revo-db README](https://github.com/tuphy/revo/tree/main/revo-db) for
 queries, transactions and migrations.
 
+## API docs
+
+Turn on the `openapi` feature to generate an OpenAPI document and a docs page
+through [revo-openapi](https://github.com/tuphy/revo/tree/main/revo-openapi):
+
+```toml
+revo = { version = "0.1", features = ["openapi"] }
+```
+
+Add `#[openapi]` to the handlers you want to document:
+
+```rust
+/// Shows a todo.
+#[openapi]
+async fn show(ctx: Context) -> revo::Result<Json<Todo>> {
+    let id: i64 = ctx.param("id")?;
+    // ...
+}
+
+App::new()
+    .with_openapi(OpenApi::new("Todo API", "1.0.0"))
+    .with_router(|router| {
+        router.get("/todos/{id}", show);
+    });
+```
+
+The docs are at `/docs`, shown with [Scalar](https://scalar.com), and the OpenAPI
+document is at `/openapi.json`. The path, parameters, request body, responses and
+validation rules come from your code.
+
+See the [revo-openapi README](https://github.com/tuphy/revo/tree/main/revo-openapi)
+for how to describe your types and all options.
+
 ## Configuration
 
 `configure()` loads a `.env` file from the working directory, if there is one,
@@ -225,6 +258,8 @@ curl localhost:3000/todos
 curl localhost:3000/todos/1 -X PATCH --json '{"completed": true}'
 curl localhost:3000/todos/1 -X DELETE
 ```
+
+Its API docs are at <http://localhost:3000/docs>.
 
 ## License
 

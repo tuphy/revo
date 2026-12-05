@@ -1,21 +1,23 @@
-use revo::{App, Context, Json, Request, Result, StatusCode, Validate};
+use revo::openapi::utoipa;
+use revo::{
+    App, Context, Json, OpenApi, Request, RequestSchema, Result, StatusCode, Validate, openapi,
+};
 
-#[derive(serde::Serialize, sqlx::FromRow)]
+#[derive(serde::Serialize, sqlx::FromRow, utoipa::ToSchema)]
 struct Todo {
     id: i64,
     title: String,
     completed: bool,
 }
 
-#[derive(Request, Validate)]
+#[derive(Request, RequestSchema, Validate)]
 struct CreateTodo {
     #[request(from = Body)]
     #[validate(min = 1, max = 200)]
     title: String,
 }
 
-/// Fields that are left out keep their value.
-#[derive(Request, Validate)]
+#[derive(Request, RequestSchema, Validate)]
 struct UpdateTodo {
     #[request(from = Body)]
     #[validate(min = 1, max = 200)]
@@ -29,6 +31,8 @@ async fn main() {
     let app = App::new()
         .configure()
         .with_migrations(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
+        // Docs on /docs, OpenAPI document on /openapi.json
+        .with_openapi(OpenApi::new("Todo API", "1.0.0"))
         .with_router(|router| {
             router
                 .get("/todos", list)
@@ -41,6 +45,8 @@ async fn main() {
     app.run().await.unwrap();
 }
 
+/// Lists all todos.
+#[openapi]
 async fn list(ctx: Context) -> Result<Json<Vec<Todo>>> {
     let todos = ctx
         .db()
@@ -51,6 +57,8 @@ async fn list(ctx: Context) -> Result<Json<Vec<Todo>>> {
     Ok(Json(todos))
 }
 
+/// Creates a todo.
+#[openapi(status = 201)]
 async fn create(ctx: Context) -> Result<(StatusCode, Json<Todo>)> {
     let data: CreateTodo = ctx.validate()?;
     let todo = ctx
@@ -63,6 +71,8 @@ async fn create(ctx: Context) -> Result<(StatusCode, Json<Todo>)> {
     Ok((StatusCode::CREATED, Json(todo)))
 }
 
+/// Shows a todo.
+#[openapi]
 async fn show(ctx: Context) -> Result<Json<Todo>> {
     let id: i64 = ctx.param("id")?;
     let todo = ctx
@@ -75,6 +85,10 @@ async fn show(ctx: Context) -> Result<Json<Todo>> {
     Ok(Json(todo))
 }
 
+/// Updates a todo.
+///
+/// Fields that are left out keep their value.
+#[openapi]
 async fn update(ctx: Context) -> Result<Json<Todo>> {
     let id: i64 = ctx.param("id")?;
     let data: UpdateTodo = ctx.validate()?;
@@ -95,6 +109,8 @@ async fn update(ctx: Context) -> Result<Json<Todo>> {
     Ok(Json(todo))
 }
 
+/// Deletes a todo.
+#[openapi(status = 204)]
 async fn delete(ctx: Context) -> Result<StatusCode> {
     let id: i64 = ctx.param("id")?;
     let deleted = ctx

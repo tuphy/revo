@@ -13,6 +13,8 @@ pub struct App {
     config_error: Option<io::Error>,
     #[cfg(feature = "db")]
     database: Option<DatabaseSetup>,
+    #[cfg(feature = "openapi")]
+    openapi: Option<crate::OpenApi>,
 }
 
 /// What to do with the database when the application starts.
@@ -30,6 +32,8 @@ impl App {
             config_error: None,
             #[cfg(feature = "db")]
             database: None,
+            #[cfg(feature = "openapi")]
+            openapi: None,
         }
     }
 
@@ -83,6 +87,22 @@ impl App {
         self
     }
 
+    /// Serves API docs at `/docs`, and the OpenAPI document they show at `/openapi.json`.
+    ///
+    /// They list the routes whose handler has the [`#[openapi]`](macro@crate::openapi)
+    /// attribute.
+    ///
+    /// ```
+    /// use revo::{App, OpenApi};
+    ///
+    /// let app = App::new().with_openapi(OpenApi::new("Todo API", "1.0.0"));
+    /// ```
+    #[cfg(feature = "openapi")]
+    pub fn with_openapi(mut self, openapi: crate::OpenApi) -> Self {
+        self.openapi = Some(openapi);
+        self
+    }
+
     /// Binds to the configured address and serves requests until the process stops.
     ///
     /// Also starts logging to the terminal at level `info`, unless a logger is already set.
@@ -94,7 +114,15 @@ impl App {
             return Err(err);
         }
 
-        let router = self.router.into_inner();
+        #[cfg(feature = "openapi")]
+        let router = match &self.openapi {
+            Some(openapi) => self.router.with_docs(openapi),
+            None => self.router,
+        };
+        #[cfg(not(feature = "openapi"))]
+        let router = self.router;
+
+        let router = router.into_inner();
         #[cfg(feature = "db")]
         let router = match self.database {
             Some(setup) => {
